@@ -87,29 +87,23 @@ handleFilledOverflowError :: (Storable a) =>
                           -- ^ Function that fills destination buffer if no
                           -- overflow occurred.
                           -> IO b
-handleFilledOverflowError text len0 fill retrieve =
-    do buf0 <- mallocArray len0
-       copyArray buf0 text len0
-       go buf0 len0
+handleFilledOverflowError text len0 fill retrieve = go len0
     where
-      go buf len = alloca $ \errPtr -> do
+      go len = attempt len >>= either go return
+
+      -- The buffer is freed when the attempt ends, also on exceptions.
+      -- On overflow, the required length is returned.
+      attempt len = allocaArray len $ \buf -> alloca $ \errPtr -> do
+                     copyArray buf text len0
                      poke errPtr 0
                      len' <- fill buf (fromIntegral len) errPtr
                      err <- peek errPtr
                      if | err == (#const U_BUFFER_OVERFLOW_ERROR)
-                            -> do buf' <- reallocArray buf (fromIntegral len')
-                                  copyArray buf' text len0
-                                  go buf' (fromIntegral len')
+                            -> return (Left (fromIntegral len'))
                         | err > 0
                             -> throwIO (ICUError err)
                         | otherwise
-                            -> retrieve buf (fromIntegral len')
-
-
-
-
-
-
+                            -> Right <$> retrieve buf (fromIntegral len')
 
 
 -- | Return a string representing the name of the given error code.
